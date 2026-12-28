@@ -274,10 +274,21 @@ export function Finance() {
     .filter((x) => after(x.purchaseDate))
     .reduce((a, x) => a + Math.max(0, (x.value ?? 0) - chequePagoBien(x.id)), 0);
   // Cheques recibidos en cartera/depositados/cobrados = plata a cobrar → suman al disponible.
-  // Los entregados/endosados (usados para pagar) y los rechazados no cuentan.
+  // Los entregados/endosados (usados para pagar) y los rechazados no cuentan. Un cheque
+  // COBRADO que venció antes del saldo inicial ya está dentro de ese saldo (la plata ya
+  // estaba en el banco al contar) → no se suma de nuevo.
   const chequesDisponibles = cheques
     .filter((c) => c.moneda === 'ARS' && ['en_cartera', 'depositado', 'cobrado'].includes(c.estado))
+    .filter((c) => c.estado !== 'cobrado' || after(c.fechaVencimiento))
     .reduce((a, c) => a + c.monto, 0);
+  // Compra/venta de dólares post-ancla: vender dólares mete pesos, comprarlos los saca.
+  // No cuentan las que no movieron pesos: dólares recibidos en una venta de auto (el pago
+  // en dólares no entra como pesos) ni los gastos pagados directo con dólares.
+  const usdSaleOps = new Set(sales.map((s) => s.usdOperationId).filter(Boolean));
+  const usdExpenseOps = new Set(transactions.map((t) => t.usdOperationId).filter(Boolean));
+  const usdPesosNeto = usdOperations
+    .filter((o) => after(o.date) && !usdSaleOps.has(o.id) && !usdExpenseOps.has(o.id))
+    .reduce((a, o) => a + (o.type === 'venta' ? o.amountPesos : -o.amountPesos), 0);
   // Los egresos cuentan post-ancla por su FECHA DE PAGO (cuándo salió la plata), no por
   // fecha nominal/vencimiento: un gasto con vencimiento futuro pero ya pagado antes del
   // saldo inicial ya está descontado del efectivo → no se resta de nuevo.
@@ -299,7 +310,7 @@ export function Finance() {
   const gastosFijosPaid = fixedExpenseRecords.filter((r) => r.paid && after(r.paidDate ?? (r.dueDate || `${r.month}-01`))).reduce((a, r) => a + r.amount, 0);
   const impuestosPaid = taxPayments.filter((t) => t.paid && after(t.paidDate)).reduce((a, t) => a + t.amount, 0);
 
-  const disponible = openingBalance + saleLiquid + collectedInstallments + manualIncome + senaVentaActiva + chequesDisponibles
+  const disponible = openingBalance + saleLiquid + collectedInstallments + manualIncome + senaVentaActiva + chequesDisponibles + usdPesosNeto
     - manualPaidExpense - gastosVarPaid - gastosFijosPaid - impuestosPaid - senaCompra - comprasVehiculos - comprasCapital;
 
   // Capital = costo de los autos en stock + los bienes de capital (trailer, etc.). No es gasto.

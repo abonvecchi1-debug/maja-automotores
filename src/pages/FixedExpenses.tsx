@@ -81,12 +81,17 @@ export function FixedExpenses() {
     if (!recordForm.typeName.trim()) { setRecordError('El nombre del gasto es obligatorio.'); return; }
     if (recordForm.amount < 0) { setRecordError('El monto no puede ser negativo.'); return; }
     if (!recordForm.dueDate) { setRecordError('La fecha de vencimiento es obligatoria.'); return; }
+    // Al tildar "pagado" se guarda la fecha de pago (hoy, o la que ya tenía): sin ella
+    // Finanzas lo descontaba en la fecha de vencimiento en vez de cuando salió la plata.
+    const today = new Date().toISOString().split('T')[0];
     if (editRecordId) {
+      const prev = fixedExpenseRecords.find((r) => r.id === editRecordId);
       updateFixedExpenseRecord(editRecordId, {
         typeName: recordForm.typeName.trim(),
         amount: recordForm.amount,
         dueDate: recordForm.dueDate,
         paid: recordForm.paid,
+        ...(recordForm.paid ? { paidDate: prev?.paidDate ?? today } : {}),
       });
     } else {
       addFixedExpenseRecord({
@@ -95,6 +100,7 @@ export function FixedExpenses() {
         amount: recordForm.amount,
         dueDate: recordForm.dueDate,
         paid: recordForm.paid,
+        ...(recordForm.paid ? { paidDate: today } : {}),
         month: monthFilter,
       });
     }
